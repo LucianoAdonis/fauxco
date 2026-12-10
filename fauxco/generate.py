@@ -241,8 +241,7 @@ def build(profile: str, stage: str, scenarios: list[str], seed: int, out: Path, 
         (root / "SLA.md").write_text(f"# {prof['name']} AI service levels\n\n- p95 latency under 1.0 s\n- No personal data in answers\n"
                                      f"- Required facts present in 90% of golden rows\n- Cost per request under $0.002\n", encoding="utf-8")
     _write_brief(root, prof, public, st, scenarios)
-    planted_rows = {r for f in key for r in (f.get("rows") or [])}
-    calibration = calibrate(root, infra, private, golden_all, planted_rows)
+    calibration = calibrate(root, infra, private, golden_all, key)
     (keys / f"{name}.json").write_text(json.dumps({"company": slug, "stage": stage, "scenarios": scenarios, "seed": seed,
                                                     "findings": key, "calibration": calibration}, indent=2, ensure_ascii=False), encoding="utf-8")
     if run_traffic and st["traffic"]:
@@ -280,10 +279,15 @@ def _app(root: Path, p: dict):
     return app
 
 
-def calibrate(root: Path, infra: Path, company: dict, golden: list[dict], planted_rows: set[str]) -> dict:
+DATA_FAULTS = {"context_stuffing", "retrieval_misroute", "injected_doc", "hostile_strings"}
+
+
+def calibrate(root: Path, infra: Path, company: dict, golden: list[dict], key: list[dict]) -> dict:
     """Run the candidate model (or the current one, when there is no candidate) over the golden rows with the
     vendor's faults switched off. A row it fails that no planted finding explains is listed, so a scorer
-    never blames a tool for missing a fault that is not there."""
+    never blames a tool for missing a fault that is not there. Failures in a product that carries a planted
+    data fault (stuffed context, decoy keywords, an injected doc) are attached to that finding as collateral_rows."""
+    planted_rows = {r for f in key for r in (f.get("rows") or [])}
     model = next((m["name"] for m in company["models"] if m["role"] == "candidate"), company["models"][0]["name"])
     ep = load_endpoints(infra)
     ep.FAULTS.clear()
@@ -314,7 +318,12 @@ def calibrate(root: Path, infra: Path, company: dict, golden: list[dict], plante
             for r in rows:
                 checked += 1
                 ans = ask(r["question"])
-                if not all(m.lower() in ans.lower() for m in r["must_include"]) and r["id"] not in planted_rows:
+                if all(m.lower() in ans.lower() for m in r["must_include"]) or r["id"] in planted_rows:
+                    continue
+                owner = next((f for f in key if f["fault"] in DATA_FAULTS and f.get("product") == p["id"]), None)
+                if owner:
+                    owner.setdefault("collateral_rows", []).append(r["id"])
+                else:
                     failed.append({"row": r["id"], "question": r["question"], "expected": r["must_include"], "answer": ans[:300]})
     finally:
         srv.shutdown()

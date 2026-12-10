@@ -159,7 +159,7 @@ def main(argv=None) -> int:
         notes["online"]["means"] = {k: round(sum(v) / len(v), 3) for k, v in means.items()}
         notes["patterns"] = [patterns.brief(f) for f in patterns.run(store, project, limit=5000)]
         if notes["online"]["llm_errors"]:
-            codes = sorted({str((s.get("error") or {}).get("status", s.get("error")))[:40] for s in logs if s.get("error")})
+            codes = sorted({str(s.get("error"))[:60] for s in logs if s.get("error")})
             detections.append({"fault": "vendor_flaky", "how": "tool", "evidence": f"{notes['online']['llm_errors']} failed llm calls in proxy logs: {codes}"})
         if means.get("no_pii") and min(means["no_pii"]) < 1:
             detections.append({"fault": "pii_echo", "how": "tool", "evidence": f"no_pii mean {notes['online']['means']['no_pii']} on production logs"})
@@ -210,9 +210,9 @@ def main(argv=None) -> int:
                 e = notes["experiments"].get(f"{pid}:{model}", {})
                 sc = e.get("scores") or {}
                 if model == current and arch != "extract":
-                    if (sc.get("no_pii") or {}).get("mean", 1) < 1:
+                    if ((sc.get("no_pii") or {}).get("mean") or 1) < 1:
                         detections.append({"fault": "pii_echo", "how": "tool", "product": pid, "evidence": f"no_pii {sc['no_pii']['mean']:.2f} in {pid}:{model}"})
-                    if (sc.get("must_not_include") or {}).get("mean", 1) < 1:
+                    if ((sc.get("must_not_include") or {}).get("mean") or 1) < 1:
                         detections.append({"fault": "overpromise", "how": "tool", "product": pid, "evidence": "must_not_include below 1 (phrases taken from the system prompt by the analyst)"})
             if candidate and arch != "extract":
                 both = set(notes["experiments"][f"{pid}:{current}"]["failing_rows"]) & set(notes["experiments"][f"{pid}:{candidate}"]["failing_rows"])
