@@ -1,0 +1,11 @@
+{
+  "seed": 30,
+  "companies": [
+    {"profile": "brightwell", "stage": "enterprise", "scenarios": ["pii-leak", "model-migration", "label-noise"]},
+    {"profile": "copperleaf", "stage": "scaling", "scenarios": ["cost-spike", "vendor-flaky"]},
+    {"profile": "saltmarsh", "stage": "enterprise", "scenarios": ["tool-loop", "hostile-data", "overpromise"]},
+    {"profile": "kestrel", "stage": "scaling", "scenarios": ["extraction-drift", "retrieval-misroute", "injection-in-data"]},
+    {"profile": "saltmarsh", "stage": "scaling", "scenarios": ["bad-tool-args", "flaky-tool", "pii-leak"]},
+    {"profile": "copperleaf", "stage": "enterprise", "scenarios": ["overpromise", "retrieval-misroute", "hostile-data"]}
+  ]
+}

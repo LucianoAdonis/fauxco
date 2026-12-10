@@ -78,3 +78,23 @@ price, slower). They are rule-based, not language models, so every run is identi
 ```
 python -m unittest discover -s tests
 ```
+
+## Scoring a tool
+
+A tool run produces `findings.json` (format in `fauxco/score.py`); `fauxco score`
+grades it against the answer key, and `fauxco matrix` generates a batch of
+companies, runs a tool on each and writes `matrix.md`:
+
+```
+python -m fauxco matrix examples/matrix-iterations.json --out companies --runs runs \
+  --run "python adapters/cerebrotrust/run.py {company} --cerebrotrust ../cerebrotrust --out {out}"
+```
+
+`adapters/cerebrotrust/run.py` is the first adapter: it drives a company through
+cerebrotrust's proxy, online scoring, patterns, evals, compare and reports, and
+records each manual step it needed as friction. Detections say whether the tool
+showed the problem itself (`tool`) or an analyst had to infer it (`analyst`).
+
+Every answer key carries a calibration block: the candidate model is run on every
+golden row with vendor faults off. Rows it fails that no planted finding explains,
+and planted rows it still passes, are listed; the tests require both lists empty.

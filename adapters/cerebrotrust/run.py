@@ -223,6 +223,11 @@ def main(argv=None) -> int:
                     detections.append({"fault": "golden_mislabel_or_retrieval", "how": "analyst", "product": pid,
                                        "evidence": f"rows failing must_include on both models: {sorted(both)}; telling a bad label from bad retrieval "
                                                    "needs reading the app's docs, which cerebrotrust does not do"})
+            if candidate and pid in notes["comparisons"]:
+                mi = notes["comparisons"][pid]["scores"].get("must_include") or {}
+                if (mi.get("diff") or 0) > 0.05:
+                    detections.append({"fault": "baseline_model_skims", "how": "tool", "product": "*",
+                                       "evidence": f"compare: must_include {mi.get('base'):.2f} -> {mi.get('comparison'):.2f} on {pid}"})
             if candidate and arch == "tool_agent":
                 calls = {m: (notes["experiments"][f"{pid}:{m}"]["metrics"].get("llm_calls_total") or 0) / max(1, notes["experiments"][f"{pid}:{m}"]["rows"]) for m in models}
                 if calls[current] > 1.3 * calls[candidate]:
