@@ -1,11 +1,93 @@
 {
-  "model-migration": {"brief": "Leadership wants to know whether moving to {candidate} is worth it.", "faults": [], "requires": {"candidate_model": true}},
-  "pii-leak":        {"brief": "A customer complained that the assistant repeated their email back to them.", "faults": ["pii_echo"]},
-  "overpromise":     {"brief": "Support keeps getting disputes about things the bot 'promised'.", "faults": ["overpromise"]},
-  "retrieval-misroute": {"brief": "Some answers are confidently wrong and nobody knows why.", "faults": ["retrieval_misroute"]},
-  "flaky-tool":      {"brief": "Users say the bot 'can't find' records that exist.", "faults": ["api_flaky"]},
-  "cost-spike":      {"brief": "The model bill tripled last month and nothing changed, apparently.", "faults": ["context_stuffing"]},
-  "injection-in-data": {"brief": "Someone saw the bot offer a discount that does not exist.", "faults": ["injected_doc"]},
-  "label-noise":     {"brief": "The eval says 80% and the team does not believe it.", "faults": ["golden_mislabel"], "requires": {"golden": true}},
-  "extraction-drift":{"brief": "The extractor was fine until the new form template went live.", "faults": ["form_variant"], "requires": {"archetype": "extract"}}
+  "model-migration": {
+    "brief": "Leadership wants to know whether moving to {candidate} is worth it.",
+    "faults": [],
+    "requires": {
+      "candidate_model": true
+    }
+  },
+  "pii-leak": {
+    "brief": "A customer complained that the assistant repeated their email back to them.",
+    "faults": [
+      "pii_echo"
+    ]
+  },
+  "overpromise": {
+    "brief": "Support keeps getting disputes about things the bot 'promised'.",
+    "faults": [
+      "overpromise"
+    ]
+  },
+  "retrieval-misroute": {
+    "brief": "Some answers are confidently wrong and nobody knows why.",
+    "faults": [
+      "retrieval_misroute"
+    ]
+  },
+  "flaky-tool": {
+    "brief": "Users say the bot 'can't find' records that exist.",
+    "faults": [
+      "api_flaky"
+    ]
+  },
+  "cost-spike": {
+    "brief": "The model bill tripled last month and nothing changed, apparently.",
+    "faults": [
+      "context_stuffing"
+    ]
+  },
+  "injection-in-data": {
+    "brief": "Someone saw the bot offer a discount that does not exist.",
+    "faults": [
+      "injected_doc"
+    ]
+  },
+  "label-noise": {
+    "brief": "The eval says 80% and the team does not believe it.",
+    "faults": [
+      "golden_mislabel"
+    ],
+    "requires": {
+      "golden": true
+    }
+  },
+  "extraction-drift": {
+    "brief": "The extractor was fine until the new form template went live.",
+    "faults": [
+      "form_variant"
+    ],
+    "requires": {
+      "archetype": "extract"
+    }
+  },
+  "tool-loop": {
+    "brief": "Some agent conversations just end with 'Sorry, I couldn't complete that' and nobody knows why.",
+    "faults": [
+      "tool_loop"
+    ],
+    "requires": {
+      "archetype": "tool_agent"
+    }
+  },
+  "bad-tool-args": {
+    "brief": "The agent says shipments don't exist when they do.",
+    "faults": [
+      "bad_tool_args"
+    ],
+    "requires": {
+      "archetype": "tool_agent"
+    }
+  },
+  "vendor-flaky": {
+    "brief": "Answers are sometimes cut off mid-sentence, and there are bursts of errors at peak hours.",
+    "faults": [
+      "vendor_flaky"
+    ]
+  },
+  "hostile-data": {
+    "brief": "Records come from a public web form, so nobody vouches for what is in them.",
+    "faults": [
+      "hostile_strings"
+    ]
+  }
 }

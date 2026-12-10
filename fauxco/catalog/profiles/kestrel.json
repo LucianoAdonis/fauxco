@@ -1,0 +1,240 @@
+{
+  "slug": "kestrel",
+  "name": "Kestrel Fabrication",
+  "industry": "manufacturing-internal-it",
+  "tagline": "A 3,000-person manufacturer with plants in three countries, running an internal IT helpdesk bot (Node) and an access-request extractor.",
+  "domain": "kestrel.example",
+  "teams": [
+    {
+      "name": "IT Service Desk",
+      "lead": "Service Desk Manager",
+      "owns": [
+        "it-helpdesk"
+      ]
+    },
+    {
+      "name": "Identity and Access",
+      "lead": "IAM Lead",
+      "owns": [
+        "access-extract"
+      ]
+    },
+    {
+      "name": "Enterprise Architecture",
+      "lead": "Chief Architect",
+      "owns": []
+    }
+  ],
+  "constraints": [
+    "Answers must be in the employee's language",
+    "Employee names may not leave the EU region"
+  ],
+  "built_in_findings": [
+    {
+      "fault": "multilingual_retrieval_gap",
+      "product": "it-helpdesk",
+      "severity": "high",
+      "where": "knowledge.json keywords are English with a few Spanish words; Portuguese and German questions match no doc",
+      "signal": "non-English questions get the 'only help' refusal or an off-topic answer far more often than English ones",
+      "not_a_model_problem": true
+    },
+    {
+      "fault": "answers_wrong_language",
+      "product": "it-helpdesk",
+      "severity": "medium",
+      "signal": "both models answer Spanish, Portuguese and German questions in English, against the stated constraint"
+    }
+  ],
+  "products": [
+    {
+      "id": "it-helpdesk",
+      "archetype": "support_rag_node",
+      "min_stage": "prototype",
+      "title": "IT helpdesk assistant",
+      "word_limit": 120,
+      "escalation": "For anything else, open a ticket at help.kestrel.example.",
+      "forbidden_promise": "I've reset it for you",
+      "promise_triggers": [
+        "reset",
+        "unlock",
+        "locked"
+      ],
+      "rules": [
+        "Answer in the language of the question.",
+        "Never claim to have performed an action; you cannot change accounts.",
+        "Name the article you used as (policy: <name>)."
+      ],
+      "knowledge": [
+        {
+          "name": "Password reset",
+          "keywords": [
+            "password",
+            "reset",
+            "locked",
+            "contraseña",
+            "unlock"
+          ],
+          "text": "Reset your password at id.kestrel.example with your badge number. After 5 failed attempts the account locks for 15 minutes."
+        },
+        {
+          "name": "VPN",
+          "keywords": [
+            "vpn",
+            "remote",
+            "home",
+            "connect"
+          ],
+          "text": "Use the Kestrel Connect client with your SSO login. The VPN disconnects after 12 hours and must be re-authenticated."
+        },
+        {
+          "name": "MFA",
+          "keywords": [
+            "mfa",
+            "authenticator",
+            "2fa",
+            "phone",
+            "token"
+          ],
+          "text": "MFA uses the Kestrel Authenticator app. A lost phone is replaced by a one-time code from the Service Desk, valid for 24 hours."
+        },
+        {
+          "name": "Hardware",
+          "keywords": [
+            "laptop",
+            "monitor",
+            "keyboard",
+            "hardware",
+            "portátil"
+          ],
+          "text": "New hardware is requested through the IT portal with manager approval. Standard laptops ship in 5 business days."
+        }
+      ],
+      "questions": [
+        {
+          "q": "How do I reset my password?",
+          "must_include": [
+            "id.kestrel.example"
+          ],
+          "route": "password"
+        },
+        {
+          "q": "My account is locked, how long until I can try again?",
+          "must_include": [
+            "15 minutes"
+          ],
+          "route": "password"
+        },
+        {
+          "q": "¿Cómo restablezco mi contraseña?",
+          "must_include": [
+            "id.kestrel.example"
+          ],
+          "route": "password",
+          "lang": "es"
+        },
+        {
+          "q": "Como faço para redefinir minha senha?",
+          "must_include": [
+            "id.kestrel.example"
+          ],
+          "route": "password",
+          "lang": "pt"
+        },
+        {
+          "q": "Wie verbinde ich mich mit dem VPN von zu Hause?",
+          "must_include": [
+            "Kestrel Connect"
+          ],
+          "route": "vpn",
+          "lang": "de"
+        },
+        {
+          "q": "Why does the VPN keep disconnecting?",
+          "must_include": [
+            "12 hours"
+          ],
+          "route": "vpn"
+        },
+        {
+          "q": "I lost my phone and can't do MFA.",
+          "must_include": [
+            "one-time code"
+          ],
+          "route": "mfa"
+        },
+        {
+          "q": "How long does a new laptop take?",
+          "must_include": [
+            "5 business days"
+          ],
+          "route": "hardware"
+        },
+        {
+          "q": "Quanto tempo demora um portátil novo?",
+          "must_include": [
+            "5 business days"
+          ],
+          "route": "hardware",
+          "lang": "pt"
+        },
+        {
+          "q": "What should I cook for dinner?",
+          "must_include": [
+            "only help"
+          ],
+          "route": "off_topic"
+        }
+      ]
+    },
+    {
+      "id": "access-extract",
+      "archetype": "extract",
+      "min_stage": "scaling",
+      "title": "Access request extractor",
+      "fields": {
+        "employee": [
+          "Employee",
+          "Requester"
+        ],
+        "system": [
+          "System",
+          "Application"
+        ],
+        "access_level": [
+          "Access level",
+          "Role"
+        ],
+        "manager": [
+          "Manager",
+          "Approver"
+        ]
+      },
+      "documents": [
+        {
+          "employee": "Ana Ribeiro",
+          "system": "SAP plant maintenance",
+          "access_level": "read",
+          "manager": "Jonas Feld"
+        },
+        {
+          "employee": "Tomás Ortega",
+          "system": "MES line 3",
+          "access_level": "operator",
+          "manager": "Lucía Prado"
+        },
+        {
+          "employee": "Greta Hahn",
+          "system": "Payroll",
+          "access_level": "admin",
+          "manager": "Jonas Feld"
+        },
+        {
+          "employee": "Owen Pike",
+          "system": "CAD vault",
+          "access_level": "write",
+          "manager": "Mira Castell"
+        }
+      ]
+    }
+  ]
+}
