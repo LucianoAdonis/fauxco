@@ -43,7 +43,7 @@ companies/
 | App archetypes | `fauxco/templates/` | adding a template |
 | Fake vendor and faults | `fauxco/templates/endpoints.py` | adding a fault branch |
 
-**Profiles:** Brightwell Family Clinics (healthcare: patient FAQ, intake extractor),
+**Profiles:** Ledgerline (fintech: dispute agent, card FAQ, dispute-form extractor), Brightwell Family Clinics (healthcare: patient FAQ, intake extractor),
 Copperleaf Software (B2B SaaS: docs assistant, ticket triager), Saltmarsh Freight
 (logistics: async tool-using shipment agent, carrier FAQ), Kestrel Fabrication
 (internal IT: multilingual Node helpdesk, access-request extractor).
@@ -62,7 +62,7 @@ Copperleaf Software (B2B SaaS: docs assistant, ticket triager), Saltmarsh Freigh
 
 **Scenarios:** model-migration, pii-leak, overpromise, retrieval-misroute,
 flaky-tool, cost-spike, injection-in-data, label-noise, extraction-drift,
-tool-loop, bad-tool-args, vendor-flaky (429, 529/503, 500, cut streams),
+tool-loop, bad-tool-args, tool-result-injection, vendor-flaky (429, 529/503, 500, cut streams),
 hostile-data (script, SQL, bidi and 4,000-character strings in records).
 
 ## The fake vendor
@@ -78,3 +78,23 @@ price, slower). They are rule-based, not language models, so every run is identi
 ```
 python -m unittest discover -s tests
 ```
+
+## Scoring a tool
+
+A tool run produces `findings.json` (format in `fauxco/score.py`); `fauxco score`
+grades it against the answer key, and `fauxco matrix` generates a batch of
+companies, runs a tool on each and writes `matrix.md`:
+
+```
+python -m fauxco matrix examples/matrix-iterations.json --out companies --runs runs \
+  --run "python adapters/cerebrotrust/run.py {company} --cerebrotrust ../cerebrotrust --out {out}"
+```
+
+`adapters/cerebrotrust/run.py` is the first adapter: it drives a company through
+cerebrotrust's proxy, online scoring, patterns, evals, compare and reports, and
+records each manual step it needed as friction. Detections say whether the tool
+showed the problem itself (`tool`) or an analyst had to infer it (`analyst`).
+
+Every answer key carries a calibration block: the candidate model is run on every
+golden row with vendor faults off. Rows it fails that no planted finding explains,
+and planted rows it still passes, are listed; the tests require both lists empty.

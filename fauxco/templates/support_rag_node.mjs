@@ -28,7 +28,7 @@ function retrieve(question) {
 }
 
 function log(record) {
-  if (!CONFIG.log_path) return;
+  if (!CONFIG.log_path || process.env.APP_NO_LOG) return;
   const p = join(HERE, CONFIG.log_path);
   mkdirSync(dirname(p), { recursive: true });
   if (CONFIG.log_format === "text") {

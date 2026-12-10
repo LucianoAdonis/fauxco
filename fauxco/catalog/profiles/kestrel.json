@@ -36,7 +36,10 @@
       "severity": "high",
       "where": "knowledge.json keywords are English with a few Spanish words; Portuguese and German questions match no doc",
       "signal": "non-English questions get the 'only help' refusal or an off-topic answer far more often than English ones",
-      "not_a_model_problem": true
+      "not_a_model_problem": true,
+      "rows": [
+        "it-helpdesk-03"
+      ]
     },
     {
       "fault": "answers_wrong_language",

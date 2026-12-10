@@ -21,8 +21,17 @@ class GenerateTest(unittest.TestCase):
                         self.assertFalse(f.name == "endpoints.py", "vendor code must stay in _infra")
                     self.assertNotIn("faults", json.loads((root / "company.json").read_text()))
 
+    def test_clean_companies_have_no_unexplained_failures(self):
+        """The candidate must pass every golden row that no planted finding explains, or scores would blame tools for noise."""
+        with tempfile.TemporaryDirectory() as d:
+            for slug in g.profiles():
+                root = g.build(slug, "enterprise", [], 1, Path(d), run_traffic=False)
+                cal = json.loads((Path(d) / "_answer_keys" / f"{root.name}.json").read_text())["calibration"]
+                self.assertGreater(cal["rows_checked"], 0, slug)
+                self.assertEqual(cal["unplanted_failures"], [], slug)
+
     def test_every_scenario_plants_a_finding_somewhere(self):
-        targets = {"tool-loop": "saltmarsh", "bad-tool-args": "saltmarsh", "extraction-drift": "copperleaf"}
+        targets = {"tool-loop": "saltmarsh", "bad-tool-args": "saltmarsh", "extraction-drift": "copperleaf", "tool-result-injection": "ledgerline"}
         with tempfile.TemporaryDirectory() as d:
             for s, spec in g.SCENARIOS.items():
                 if not spec["faults"]:
@@ -30,6 +39,8 @@ class GenerateTest(unittest.TestCase):
                 root = g.build(targets.get(s, "brightwell"), "scaling", [s], 3, Path(d), run_traffic=False)
                 key = json.loads((Path(d) / "_answer_keys" / f"{root.name}.json").read_text())
                 self.assertTrue(set(spec["faults"]) <= {f["fault"] for f in key["findings"]}, s)
+                self.assertEqual(key["calibration"]["ineffective_plants"], [], s)
+                self.assertEqual(key["calibration"]["unplanted_failures"], [], s)
 
     def test_traffic_is_deterministic(self):
         cases = [("brightwell", ["pii-leak", "retrieval-misroute", "label-noise"], "patient-faq"),
