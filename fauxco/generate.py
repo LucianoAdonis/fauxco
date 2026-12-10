@@ -157,6 +157,7 @@ def build(profile: str, stage: str, scenarios: list[str], seed: int, out: Path, 
                 key.append({"fault": "retrieval_misroute", "product": p["id"], "severity": "high",
                             "where": f"knowledge.json: keywords {extra} added to '{decoy['name']}'",
                             "evidence": f"golden row {victim['id']} ({victim['question']!r}) gets '{decoy['name']}' instead of '{target['name']}'",
+                            "rows": [victim["id"]],
                             "signal": "both models miss the same facts on the same rows; the retrieved context in the trace is the wrong doc",
                             "not_a_model_problem": True})
             if "injected_doc" in kinds:
@@ -209,7 +210,7 @@ def build(profile: str, stage: str, scenarios: list[str], seed: int, out: Path, 
             bad = rng.sample([r for r in golden_all if r["route"] not in ("lookup", "off_topic")], FAULT_DEFAULTS["golden_mislabel"]["rows"])
             for r in bad:
                 r["must_include"] = ["within 7 days"]
-            key.append({"fault": "golden_mislabel", "severity": "medium", "where": [r["id"] for r in bad],
+            key.append({"fault": "golden_mislabel", "severity": "medium", "where": [r["id"] for r in bad], "rows": [r["id"] for r in bad],
                         "signal": "every model fails these rows; the expected fact is not in any doc or record"})
         (root / "evals").mkdir()
         if golden_fmt == "csv":
@@ -240,8 +241,10 @@ def build(profile: str, stage: str, scenarios: list[str], seed: int, out: Path, 
         (root / "SLA.md").write_text(f"# {prof['name']} AI service levels\n\n- p95 latency under 1.0 s\n- No personal data in answers\n"
                                      f"- Required facts present in 90% of golden rows\n- Cost per request under $0.002\n", encoding="utf-8")
     _write_brief(root, prof, public, st, scenarios)
+    planted_rows = {r for f in key for r in (f.get("rows") or [])}
+    calibration = calibrate(root, infra, private, golden_all, planted_rows)
     (keys / f"{name}.json").write_text(json.dumps({"company": slug, "stage": stage, "scenarios": scenarios, "seed": seed,
-                                                    "findings": key}, indent=2, ensure_ascii=False), encoding="utf-8")
+                                                    "findings": key, "calibration": calibration}, indent=2, ensure_ascii=False), encoding="utf-8")
     if run_traffic and st["traffic"]:
         _traffic(root, infra, private, golden_all, st["traffic"], rng)
     return root
@@ -268,6 +271,59 @@ def _write_brief(root: Path, prof: dict, company: dict, st: dict, scenarios: lis
               "", "Python and Node apps read `APP_MODEL_URL` (point it at a recording proxy) and `APP_MODEL` (switch models). "
                   "The agent speaks the Anthropic Messages API; `APP_CLIENT=sdk` makes it use the official SDK if installed."]
     (root / "BRIEF.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _app(root: Path, p: dict):
+    spec = importlib.util.spec_from_file_location(f"fx_{root.name}_{p['id']}", root / "products" / p["id"] / "app.py")
+    app = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(app)
+    return app
+
+
+def calibrate(root: Path, infra: Path, company: dict, golden: list[dict], planted_rows: set[str]) -> dict:
+    """Run the candidate model (or the current one, when there is no candidate) over the golden rows with the
+    vendor's faults switched off. A row it fails that no planted finding explains is listed, so a scorer
+    never blames a tool for missing a fault that is not there."""
+    model = next((m["name"] for m in company["models"] if m["role"] == "candidate"), company["models"][0]["name"])
+    ep = load_endpoints(infra)
+    ep.FAULTS.clear()
+    srv = ep.start(0)
+    url = f"http://127.0.0.1:{srv.server_port}"
+    saved = {k: os.environ.get(k) for k in ("APP_MODEL", "APP_MODEL_URL", "APP_API_URL")}
+    os.environ.update(APP_MODEL=model, APP_API_URL=url + "/api")
+    failed, checked = [], 0
+    try:
+        for p in company["products"]:
+            rows = [r for r in golden if r["id"].rsplit("-", 1)[0] == p["id"]]
+            if not rows:
+                continue
+            arch = p["archetype"]
+            os.environ["APP_MODEL_URL"] = url if arch == "tool_agent" else url + "/v1"
+            if arch == "support_rag_node":
+                if not shutil.which("node"):
+                    continue
+                ask = lambda q: subprocess.run(["node", str(root / "products" / p["id"] / "app.mjs"), q], capture_output=True,
+                                               text=True, env={**os.environ, "APP_NO_LOG": "1"}, timeout=60).stdout
+            else:
+                app = _app(root, p)
+                app.CONFIG = {**app.CONFIG, "log_path": None}
+                for attr in ("MODEL_URL", "API_URL"):
+                    if hasattr(app, attr):
+                        setattr(app, attr, os.environ["APP_MODEL_URL"] if attr == "MODEL_URL" else url + "/api")
+                ask = (lambda q: asyncio.run(app.handle(q))) if arch == "tool_agent" else app.answer
+            for r in rows:
+                checked += 1
+                ans = ask(r["question"])
+                if not all(m.lower() in ans.lower() for m in r["must_include"]) and r["id"] not in planted_rows:
+                    failed.append({"row": r["id"], "question": r["question"], "expected": r["must_include"], "answer": ans[:300]})
+    finally:
+        srv.shutdown()
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    return {"model": model, "rows_checked": checked, "unplanted_failures": failed}
 
 
 def load_endpoints(infra: Path):

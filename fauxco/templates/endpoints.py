@@ -40,8 +40,12 @@ def tick() -> int:
         return _state["n"]
 
 
+STOP = {"the", "and", "for", "you", "your", "can", "how", "what", "does", "with", "are", "will", "when", "this", "that", "have"}
+
+
 def words(t: str) -> set[str]:
-    return {w for w in re.findall(r"[a-z0-9$%]+", t.lower()) if len(w) > 2}
+    """Crude stems: lowercase words over 2 letters, cut to 5 characters (reschedule ~ rescheduling)."""
+    return {w[:5] for w in re.findall(r"[a-z0-9$%]+", t.lower()) if len(w) > 2 and w not in STOP}
 
 
 def product_for(system: str) -> dict:
