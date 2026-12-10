@@ -1,0 +1,10 @@
+{
+  "prototype": {"order": 0, "summary": "One app, one script, a hardcoded model. No logs, no tests, no golden set.",
+                 "logs": null, "golden": null, "traffic": 0, "candidate_model": false, "docs": []},
+  "pilot":     {"order": 1, "summary": "One or two apps in front of real users. Plain-text logs nobody reads. No golden set.",
+                 "logs": "text", "golden": null, "traffic": 60, "candidate_model": false, "docs": []},
+  "scaling":   {"order": 2, "summary": "Several apps, JSON logs in an in-house shape, a spreadsheet golden set someone made once, a model switch on the table.",
+                 "logs": "jsonl", "golden": "csv", "traffic": 120, "candidate_model": true, "docs": []},
+  "enterprise":{"order": 3, "summary": "All apps, owning teams, written SLAs, compliance rules (bodies not stored), a JSONL golden set in CI.",
+                 "logs": "jsonl_redacted", "golden": "jsonl", "traffic": 200, "candidate_model": true, "docs": ["SLA.md"]}
+}

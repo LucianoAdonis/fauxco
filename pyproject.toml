@@ -1,0 +1,11 @@
+[project]
+name = "fauxco"
+version = "0.1.0"
+description = "Generate fictional companies with AI apps, fake endpoints and planted-fault answer keys to test AI tooling against"
+requires-python = ">=3.11"
+
+[project.scripts]
+fauxco = "fauxco.cli:main"
+
+[tool.setuptools.package-data]
+fauxco = ["catalog/*.json", "catalog/profiles/*.json", "templates/*.py"]
