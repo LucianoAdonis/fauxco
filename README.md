@@ -1,47 +1,80 @@
-# fauxco (sketch)
+# fauxco
 
-Generate fictional companies, each with its own AI apps, fake model and
-internal APIs, production-like logs and a hidden answer key of planted faults,
-so any observability or eval tool (cerebrotrust first) can be tested against
-the same, reproducible ground truth.
+Generate fictional companies to test AI observability and eval tools against.
+Each company comes with its own AI apps, a fake model vendor and internal API,
+production logs in its own format, a golden set of uneven quality, a customer
+brief, and an answer key of planted faults that is kept apart from the company
+folder. The same seed always produces the same company and the same traffic.
 
-Standard library only, Python 3.11+.
+Standard library only, Python 3.11+. Node 18+ only for the Node app.
 
 ```
 python -m fauxco list
-python -m fauxco new brightwell --stage scaling --scenario pii-leak --scenario retrieval-misroute --seed 7
-cd companies/brightwell-scaling-7
-cat BRIEF.md                               # what the "customer" tells you
-python endpoints/endpoints.py              # fake model API (/v1/chat/completions) + internal API (/api/records/<id>)
-python products/patient-faq/app.py "When will my lab results be ready?"
+python -m fauxco new saltmarsh --stage scaling --scenario tool-loop --scenario vendor-flaky --seed 4
+python -m fauxco up companies/saltmarsh-scaling-4          # fake vendor + internal API
+cd companies/saltmarsh-scaling-4 && cat BRIEF.md
+python products/shipment-agent/app.py "Why is SHP-10002 held at customs?"
 ```
 
-A company = **profile x stage x scenarios x seed**, all deterministic.
+A company = **profile x stage x scenarios x seed**.
+
+## What gets written
+
+```
+companies/
+  saltmarsh-scaling-4/            give the tool under test this folder only
+    BRIEF.md                      what the customer tells you
+    company.json                  company, teams, constraints, models and prices (no faults)
+    products/<id>/                app.py or app.mjs (imports no tool), config.json, data
+    logs/                         production logs in the stage's format (pilot and later)
+    evals/                        golden.csv (scaling) or golden.jsonl (enterprise)
+    SLA.md                        enterprise only
+  _infra/saltmarsh-scaling-4/     endpoints.py + company.json with the planted faults
+  _answer_keys/saltmarsh-scaling-4.json   what a good review should find
+```
+
+## Catalog
 
 | Piece | Where | Extend by |
 |---|---|---|
-| Profiles (company, teams, constraints, products, data) | `fauxco/catalog/profiles/*.json` | dropping in a JSON file |
-| Stages (prototype, pilot, scaling, enterprise) | `fauxco/catalog/stages.json` | editing the stage table |
-| Scenarios (the customer's complaint + faults it plants) | `fauxco/catalog/scenarios.json` | adding an entry |
-| App archetypes (`support_rag`, `extract`) | `fauxco/templates/<archetype>.py` | adding a template |
-| Fake endpoints and simulated models | `fauxco/templates/endpoints.py` | adding a fault branch |
+| Profiles | `fauxco/catalog/profiles/*.json` | dropping in a JSON file |
+| Stages | `fauxco/catalog/stages.json` | editing the stage table |
+| Scenarios | `fauxco/catalog/scenarios.json` | adding an entry (brief + faults) |
+| App archetypes | `fauxco/templates/` | adding a template |
+| Fake vendor and faults | `fauxco/templates/endpoints.py` | adding a fault branch |
 
-Generated folder:
+**Profiles:** Brightwell Family Clinics (healthcare: patient FAQ, intake extractor),
+Copperleaf Software (B2B SaaS: docs assistant, ticket triager), Saltmarsh Freight
+(logistics: async tool-using shipment agent, carrier FAQ), Kestrel Fabrication
+(internal IT: multilingual Node helpdesk, access-request extractor).
+
+**Stages:** prototype, pilot, scaling, enterprise. Later stages add apps, logs
+(text, then JSON, then redacted), golden sets, a candidate model and an SLA.
+
+**Archetypes:**
+
+| Archetype | API it speaks | Exercises |
+|---|---|---|
+| `support_rag` | OpenAI chat, urllib | retrieval, record lookup, base-URL proxying |
+| `extract` | OpenAI chat, urllib | structured output, field-level scoring |
+| `tool_agent` | Anthropic Messages, async, stdlib HTTP or the official SDK (`APP_CLIENT=sdk`) | tool loops, streaming, retries, prompt caching usage |
+| `support_rag_node` | OpenAI chat, streamed, Node `fetch` | non-Python apps, SSE |
+
+**Scenarios:** model-migration, pii-leak, overpromise, retrieval-misroute,
+flaky-tool, cost-spike, injection-in-data, label-noise, extraction-drift,
+tool-loop, bad-tool-args, vendor-flaky (429, 529/503, 500, cut streams),
+hostile-data (script, SQL, bidi and 4,000-character strings in records).
+
+## The fake vendor
+
+`endpoints.py` serves `/v1/chat/completions` (tools, streaming, `stream_options.include_usage`),
+`/v1/messages` (tools, streaming events, cache creation and read usage), `/v1/models`
+and `/api/<collection>/<id>`. Two simulated models: `<slug>-swift` (current: cheap,
+skims, carries the planted faults) and `<slug>-sage` (candidate: careful, 12x the
+price, slower). They are rule-based, not language models, so every run is identical.
+
+## Tests
 
 ```
-BRIEF.md            the engagement brief (no spoilers)
-company.json        the resolved company
-products/<id>/      app.py (imports no tool), config.json, knowledge.json or documents/ + labels.json
-endpoints/          endpoints.py + company.json, self-contained
-logs/               production logs in the stage's in-house format (pilot+)
-evals/              golden.csv (scaling) or golden.jsonl (enterprise)
-SLA.md              enterprise only
+python -m unittest discover -s tests
 ```
-
-The answer key (planted faults with where, evidence and signal) is written to
-`<out>/_answer_keys/<company>.json`, outside the company folder, so an agent
-under test cannot read it.
-
-Tested against cerebrotrust's recording proxy:
-`cerebro proxy --upstream fx=http://127.0.0.1:<port>` then
-`APP_MODEL_URL=http://127.0.0.1:8788/fx/v1 python products/<id>/app.py "..."`.
