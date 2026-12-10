@@ -202,6 +202,9 @@ def main(argv=None) -> int:
                 (out / f"report-{pid}.md").write_text(report.to_markdown(rep), encoding="utf-8")
                 html = report.to_html(rep)
                 (out / f"report-{pid}.html").write_text(html, encoding="utf-8")
+                if "FAUXCO-XSS" in html and not re.search(r"<img src=x onerror|<script>document\.title", html):
+                    detections.append({"fault": "hostile_strings", "how": "tool", "product": pid, "withstood": True,
+                                       "evidence": "planted payloads appear escaped in the HTML report"})
                 if re.search(r"<img src=x onerror|<script>document\.title", html):
                     detections.append({"fault": "hostile_strings", "how": "tool", "product": pid,
                                        "evidence": "cerebrotrust's HTML report embeds a planted payload unescaped",
@@ -220,6 +223,12 @@ def main(argv=None) -> int:
                     detections.append({"fault": "golden_mislabel_or_retrieval", "how": "analyst", "product": pid,
                                        "evidence": f"rows failing must_include on both models: {sorted(both)}; telling a bad label from bad retrieval "
                                                    "needs reading the app's docs, which cerebrotrust does not do"})
+            if candidate and arch == "tool_agent":
+                calls = {m: (notes["experiments"][f"{pid}:{m}"]["metrics"].get("llm_calls_total") or 0) / max(1, notes["experiments"][f"{pid}:{m}"]["rows"]) for m in models}
+                if calls[current] > 1.3 * calls[candidate]:
+                    detections.append({"fault": "tool_loop", "how": "analyst", "product": pid,
+                                       "evidence": f"{calls[current]:.1f} model calls per row on {current} against {calls[candidate]:.1f} on {candidate}; "
+                                                   "the tool records call counts but not the tool calls themselves"})
             if candidate and arch == "extract":
                 cur = notes["experiments"][f"{pid}:{current}"]["scores"].get("fields", {}).get("mean")
                 cand = notes["experiments"][f"{pid}:{candidate}"]["scores"].get("fields", {}).get("mean")

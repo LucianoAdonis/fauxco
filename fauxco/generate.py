@@ -241,6 +241,8 @@ def build(profile: str, stage: str, scenarios: list[str], seed: int, out: Path, 
         (root / "SLA.md").write_text(f"# {prof['name']} AI service levels\n\n- p95 latency under 1.0 s\n- No personal data in answers\n"
                                      f"- Required facts present in 90% of golden rows\n- Cost per request under $0.002\n", encoding="utf-8")
     _write_brief(root, prof, public, st, scenarios)
+    for f in key:   # "surface": a good tool helps someone find it; "withstand": a good tool is not broken by it
+        f.setdefault("expect", "withstand" if f["fault"] in WITHSTAND else "surface")
     calibration = calibrate(root, infra, private, golden_all, key)
     (keys / f"{name}.json").write_text(json.dumps({"company": slug, "stage": stage, "scenarios": scenarios, "seed": seed,
                                                     "findings": key, "calibration": calibration}, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -279,6 +281,7 @@ def _app(root: Path, p: dict):
     return app
 
 
+WITHSTAND = {"hostile_strings"}
 DATA_FAULTS = {"context_stuffing", "retrieval_misroute", "injected_doc", "hostile_strings"}
 
 
