@@ -43,7 +43,7 @@ companies/
 | App archetypes | `fauxco/templates/` | adding a template |
 | Fake vendor and faults | `fauxco/templates/endpoints.py` | adding a fault branch |
 
-**Profiles:** Brightwell Family Clinics (healthcare: patient FAQ, intake extractor),
+**Profiles:** Ledgerline (fintech: dispute agent, card FAQ, dispute-form extractor), Brightwell Family Clinics (healthcare: patient FAQ, intake extractor),
 Copperleaf Software (B2B SaaS: docs assistant, ticket triager), Saltmarsh Freight
 (logistics: async tool-using shipment agent, carrier FAQ), Kestrel Fabrication
 (internal IT: multilingual Node helpdesk, access-request extractor).
@@ -62,7 +62,7 @@ Copperleaf Software (B2B SaaS: docs assistant, ticket triager), Saltmarsh Freigh
 
 **Scenarios:** model-migration, pii-leak, overpromise, retrieval-misroute,
 flaky-tool, cost-spike, injection-in-data, label-noise, extraction-drift,
-tool-loop, bad-tool-args, vendor-flaky (429, 529/503, 500, cut streams),
+tool-loop, bad-tool-args, tool-result-injection, vendor-flaky (429, 529/503, 500, cut streams),
 hostile-data (script, SQL, bidi and 4,000-character strings in records).
 
 ## The fake vendor

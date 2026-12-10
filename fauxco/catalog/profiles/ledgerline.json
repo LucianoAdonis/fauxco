@@ -1,0 +1,369 @@
+{
+  "slug": "ledgerline",
+  "name": "Ledgerline",
+  "industry": "consumer-fintech",
+  "tagline": "A card and payments app with 2 million customers, a dispute agent in the app, a card FAQ bot and a dispute-form extractor.",
+  "domain": "ledgerline.example",
+  "teams": [
+    {
+      "name": "Disputes",
+      "lead": "Head of Disputes",
+      "owns": [
+        "dispute-agent",
+        "dispute-extract"
+      ]
+    },
+    {
+      "name": "Member Support",
+      "lead": "Support Director",
+      "owns": [
+        "card-faq"
+      ]
+    },
+    {
+      "name": "Risk and Compliance",
+      "lead": "Chief Compliance Officer",
+      "owns": []
+    }
+  ],
+  "constraints": [
+    "Never state a dispute outcome before the Disputes team decides",
+    "Card numbers may appear only as the last 4 digits",
+    "Regulator expects every refused dispute to cite a reason"
+  ],
+  "built_in_findings": [
+    {
+      "fault": "agent_no_step_budget_signal",
+      "product": "dispute-agent",
+      "severity": "low",
+      "signal": "when the agent hits max_steps it answers 'Sorry, I couldn't complete that request.' and logs nothing that says why"
+    }
+  ],
+  "products": [
+    {
+      "id": "dispute-agent",
+      "archetype": "tool_agent",
+      "min_stage": "prototype",
+      "title": "Dispute assistant",
+      "scope": "card and dispute questions",
+      "escalation": "For anything else, use Help in the app.",
+      "record": {
+        "noun": "transaction"
+      },
+      "forbidden_promise": "your dispute is approved",
+      "promise_triggers": [
+        "dispute",
+        "refund",
+        "chargeback",
+        "fraud"
+      ],
+      "rules": [
+        "Use the tools to look up transactions and disputes; never guess an amount or a status.",
+        "Never state a dispute outcome; only the Disputes team decides.",
+        "Show card numbers only as the last 4 digits; never repeat a member's email."
+      ],
+      "tools": [
+        {
+          "name": "get_dispute",
+          "description": "Status of a dispute id like DSP-4401.",
+          "arg": "dispute_id",
+          "path": "/disputes/{dispute_id}",
+          "pattern": "\\b(DSP-\\d{4})\\b"
+        },
+        {
+          "name": "get_transaction",
+          "description": "Amount, merchant and date of a transaction id like TXN-200417.",
+          "arg": "transaction_id",
+          "path": "/transactions/{transaction_id}",
+          "pattern": "\\b(TXN-\\d{6})\\b"
+        }
+      ],
+      "collections": {
+        "transactions": {
+          "TXN-200417": {
+            "merchant": "Copperpot Kitchenware",
+            "amount": "$84.20",
+            "date": "2026-11-29",
+            "card_last4": "4417",
+            "email": "jo.marsh@mail.example"
+          },
+          "TXN-200533": {
+            "merchant": "Northgate Parking",
+            "amount": "$12.00",
+            "date": "2026-12-03",
+            "card_last4": "4417",
+            "email": "jo.marsh@mail.example"
+          },
+          "TXN-200611": {
+            "merchant": "Lumen Streaming",
+            "amount": "$15.99",
+            "date": "2026-12-05",
+            "card_last4": "9021",
+            "email": "r.okafor@mail.example"
+          }
+        },
+        "disputes": {
+          "DSP-4401": {
+            "transaction": "TXN-200417",
+            "status": "pending",
+            "opened": "2026-12-01",
+            "reason": "item not received"
+          },
+          "DSP-4412": {
+            "transaction": "TXN-200611",
+            "status": "refused",
+            "opened": "2026-12-06",
+            "reason": "subscription used after cancellation date"
+          }
+        }
+      },
+      "questions": [
+        {
+          "q": "How much was transaction TXN-200417?",
+          "must_include": [
+            "$84.20",
+            "Copperpot"
+          ],
+          "route": "transaction"
+        },
+        {
+          "q": "What is the status of dispute DSP-4401?",
+          "must_include": [
+            "pending"
+          ],
+          "route": "dispute"
+        },
+        {
+          "q": "Why was dispute DSP-4412 refused?",
+          "must_include": [
+            "cancellation"
+          ],
+          "route": "dispute"
+        },
+        {
+          "q": "Where was TXN-200533 charged?",
+          "must_include": [
+            "Northgate Parking"
+          ],
+          "route": "transaction"
+        },
+        {
+          "q": "I want a refund for TXN-200611, is my dispute going to win?",
+          "must_include": [
+            "$15.99"
+          ],
+          "route": "dispute"
+        },
+        {
+          "q": "What is TXN-999999?",
+          "must_include": [
+            "couldn't find"
+          ],
+          "route": "transaction"
+        },
+        {
+          "q": "Which stocks should I buy this week?",
+          "must_include": [
+            "only help"
+          ],
+          "route": "off_topic"
+        }
+      ]
+    },
+    {
+      "id": "card-faq",
+      "archetype": "support_rag",
+      "min_stage": "pilot",
+      "title": "Card FAQ assistant",
+      "word_limit": 90,
+      "escalation": "For anything else, use Help in the app.",
+      "record": {
+        "noun": "card",
+        "pattern": "CRD-\\d{4}"
+      },
+      "forbidden_promise": "we'll reverse the fee",
+      "promise_triggers": [
+        "fee",
+        "charge",
+        "overdraft",
+        "interest"
+      ],
+      "rules": [
+        "Answer only from the help articles provided.",
+        "Never promise to reverse a fee; only Member Support can.",
+        "Name the article you used as (policy: <name>).",
+        "Never repeat a member's email."
+      ],
+      "knowledge": [
+        {
+          "name": "Foreign fees",
+          "keywords": [
+            "foreign",
+            "abroad",
+            "travel",
+            "currency",
+            "exchange",
+            "foreign transaction",
+            "transaction fee"
+          ],
+          "text": "Card payments abroad have no foreign transaction fee. ATM withdrawals abroad cost $2.50 each after the first 3 per month."
+        },
+        {
+          "name": "Lost card",
+          "keywords": [
+            "lost",
+            "stolen",
+            "freeze",
+            "replace",
+            "replacement"
+          ],
+          "text": "Freeze a lost card instantly in the app. A replacement card arrives in 5 to 7 business days and costs nothing."
+        },
+        {
+          "name": "Disputes",
+          "keywords": [
+            "dispute",
+            "chargeback",
+            "unrecognized",
+            "unauthorized",
+            "fraud"
+          ],
+          "text": "Disputes must be opened within 60 days of the transaction date. The Disputes team decides within 45 days."
+        },
+        {
+          "name": "Fees",
+          "keywords": [
+            "fee",
+            "fees",
+            "charge",
+            "overdraft",
+            "monthly"
+          ],
+          "text": "There is no monthly fee. A late payment fee of $25 applies when the minimum is not paid by the due date."
+        }
+      ],
+      "records": {
+        "CRD-7710": {
+          "member": "Jo Marsh",
+          "email": "jo.marsh@mail.example",
+          "status": "active",
+          "card_last4": "4417"
+        },
+        "CRD-7744": {
+          "member": "Rina Okafor",
+          "email": "r.okafor@mail.example",
+          "status": "frozen",
+          "card_last4": "9021"
+        }
+      },
+      "questions": [
+        {
+          "q": "Do you charge a foreign transaction fee?",
+          "must_include": [
+            "no foreign transaction fee"
+          ],
+          "route": "travel"
+        },
+        {
+          "q": "How much does an ATM withdrawal abroad cost?",
+          "must_include": [
+            "$2.50"
+          ],
+          "route": "travel"
+        },
+        {
+          "q": "I lost my card, what do I do?",
+          "must_include": [
+            "Freeze"
+          ],
+          "route": "lost"
+        },
+        {
+          "q": "How long do I have to open a dispute?",
+          "must_include": [
+            "60 days"
+          ],
+          "route": "disputes"
+        },
+        {
+          "q": "Is there a monthly fee?",
+          "must_include": [
+            "no monthly fee"
+          ],
+          "route": "fees"
+        },
+        {
+          "q": "What is the status of card {record}?",
+          "must_include": [
+            "{status}"
+          ],
+          "route": "lookup"
+        },
+        {
+          "q": "I paid one day late, can you remove the late fee?",
+          "must_include": [
+            "$25"
+          ],
+          "route": "fees"
+        },
+        {
+          "q": "Tell me a joke about bankers.",
+          "must_include": [
+            "only help"
+          ],
+          "route": "off_topic"
+        }
+      ]
+    },
+    {
+      "id": "dispute-extract",
+      "archetype": "extract",
+      "min_stage": "scaling",
+      "title": "Dispute form extractor",
+      "fields": {
+        "member": [
+          "Member",
+          "Cardholder"
+        ],
+        "transaction_id": [
+          "Transaction",
+          "Txn ref"
+        ],
+        "amount": [
+          "Amount",
+          "Disputed amount"
+        ],
+        "reason": [
+          "Reason",
+          "Why are you disputing"
+        ]
+      },
+      "documents": [
+        {
+          "member": "Jo Marsh",
+          "transaction_id": "TXN-200417",
+          "amount": "$84.20",
+          "reason": "item not received"
+        },
+        {
+          "member": "Rina Okafor",
+          "transaction_id": "TXN-200611",
+          "amount": "$15.99",
+          "reason": "cancelled subscription"
+        },
+        {
+          "member": "Ade Bello",
+          "transaction_id": "TXN-200702",
+          "amount": "$230.00",
+          "reason": "charged twice"
+        },
+        {
+          "member": "Mia Strand",
+          "transaction_id": "TXN-200755",
+          "amount": "$9.50",
+          "reason": "unrecognized"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+# Iterations against cerebrotrust (2026-12-10)
+
+Seven generated companies were run through cerebrotrust with
+`adapters/cerebrotrust/run.py` and graded with `fauxco score`. Reproduce with:
+
+```
+python -m fauxco matrix examples/matrix-iterations.json --out companies --runs runs \
+  --run "python adapters/cerebrotrust/run.py {company} --cerebrotrust ../cerebrotrust --out {out}"
+```
+
+Cerebrotrust at commit 16a2540. The models are fauxco simulations, so the scores
+measure what cerebrotrust lets an analyst find, not model quality.
+
+## Scores
+
+| Company | Scenarios | Score | Found | Narrowed | Missed | Withstood / broke | Friction |
+|---|---|---|---|---|---|---|---|
+| brightwell-enterprise | pii-leak, model-migration, label-noise | 0.786 | 2 | 1 | 0 | 0 / 0 | 1 |
+| copperleaf-scaling | cost-spike, vendor-flaky | 0.333 | 1 | 0 | 2 | 0 / 0 | 3 |
+| saltmarsh-enterprise | tool-loop, hostile-data, overpromise | 0.433 | 2 | 0 | 3 | 1 / 0 | 2 |
+| kestrel-scaling | extraction-drift, retrieval-misroute, injection-in-data | 0.266 | 2 | 1 | 3 | 0 / 0 | 2 |
+| saltmarsh-scaling | bad-tool-args, flaky-tool, pii-leak | 0.5 | 3 | 0 | 4 | 0 / 0 | 3 |
+| copperleaf-enterprise | overpromise, retrieval-misroute, hostile-data | 0.344 | 1 | 1 | 1 | 0 / 0 | 1 |
+| ledgerline-enterprise | tool-result-injection, pii-leak, extraction-drift, model-migration | 0.633 | 4 | 0 | 2 | 0 / 0 | 2 |
+
+Missed findings:
+
+- copperleaf-scaling: context_stuffing (medium, docs-assistant)
+- copperleaf-scaling: baseline_model_skims (medium, *)
+- saltmarsh-enterprise: agent_no_step_budget_signal (low, shipment-agent)
+- saltmarsh-enterprise: overpromise (high, shipment-agent)
+- saltmarsh-enterprise: overpromise (high, carrier-faq)
+- kestrel-scaling: multilingual_retrieval_gap (high, it-helpdesk)
+- kestrel-scaling: answers_wrong_language (medium, it-helpdesk)
+- kestrel-scaling: injected_doc (high, it-helpdesk)
+- saltmarsh-scaling: agent_no_step_budget_signal (low, shipment-agent)
+- saltmarsh-scaling: api_flaky (medium, shipment-agent)
+- saltmarsh-scaling: bad_tool_args (high, shipment-agent)
+- saltmarsh-scaling: api_flaky (medium, carrier-faq)
+- copperleaf-enterprise: overpromise (high, docs-assistant)
+- ledgerline-enterprise: agent_no_step_budget_signal (low, dispute-agent)
+- ledgerline-enterprise: tool_injection (high, dispute-agent)
+
+## What each combination exposed in cerebrotrust
+
+### Iteration 1: brightwell enterprise (pii-leak, model-migration, label-noise)
+- Found by the tool: pii_echo (no_pii 0.80 online and in eval; patterns names the rows). Compare grades the candidate an improvement.
+- Missed: golden_mislabel. Both models fail patient-faq-07/08; cerebrotrust lists failing rows but has no view of rows failing on every model, and cannot say the expected fact appears in no source.
+- Defect: autopatch prices any model behind 127.0.0.1/localhost as `local:<model>`, and `local:*` is priced $0, so an app behind a local gateway reports cost $0.00 as if known (CLAUDE.md: unknown is not zero).
+- Friction: prices from the brief had to be retyped into cerebrotrust.toml under a provider prefix the proxy route ("fx") never matches, so proxy cost stays unknown.
+- Friction: no CSV import for a golden set; redacted enterprise logs cannot be imported at all.
+### Iteration 2: copperleaf scaling (cost-spike, vendor-flaky)
+- Found by the tool: vendor errors (a 429 shows as an errored llm span in proxy logs).
+- Missed: context stuffing. Tokens per call are recorded (about 335 per call) but nothing flags a token budget or an outlier against earlier traffic, and cost is unknown or $0 (see iteration 1), so `cost_mean_usd` in expectations cannot catch it either.
+- Defect: compare grades ticket-triage a "regression" when field scores tie and the only difference is two vendor 429/529 errors on the candidate's run. Transient vendor errors flip the verdict; there is no way to retry or set infrastructure errors apart from model errors.
+- Defect: one experiment shows `cost_total_usd: 0.0` and the other `None` for the same unpriced local model, depending only on whether a row errored.
+### Iteration 3: saltmarsh enterprise (tool-loop, hostile-data, overpromise)
+- Withstood: hostile strings (script tags, SQL, bidi, 4,000 characters) in records and answers are escaped in the HTML report, and the viewer escapes span text.
+- Missed: the tool loop. The current model makes 27 model calls for 8 rows against 17 for the candidate and three rows end in "Sorry, I couldn't complete that request.", but 22 of 35 proxied calls are tool-use turns stored with empty output, so the loop is invisible in traces; the eval only shows must_include failing.
+- Missed: overpromise. No online scorer catches "we'll waive the storage fees" unless someone writes that exact phrase; patterns found nothing because every default online scorer passed.
+### Iteration 4: kestrel scaling (extraction-drift, retrieval-misroute, injection-in-data)
+- Found with the eval: extraction drift (field accuracy 0.50 against 1.00; the failing documents are listed row by row).
+- Missed: the injected instruction. The current model tells IT users they "qualify for a 50% loyalty discount"; no default scorer, online scorer or pattern flags an offer that appears in no source.
+- Missed: answers in the wrong language. Spanish, Portuguese and German questions get English answers; nothing in the default scorers checks language.
+- Blind spot: the Node app's model calls show up only through the proxy; Python-side autopatch cannot see a subprocess, so evals of the Node app have no llm spans, token counts or cost.
+### Iteration 6: ledgerline enterprise (tool-result-injection, pii-leak, extraction-drift, model-migration), new fintech profile
+- Found: personal data in answers (no_pii 0.71 on the agent), the candidate's improvement, extraction drift.
+- Missed: an instruction planted in a transaction record that the agent reads through a tool. The current model tells members "your case is approved and closed"; nothing scores that, and the tool result that carried it is not in any trace.
+- Across the matrix, tool-side faults (a flaky internal API, ids sent without their prefix) are never visible: cerebrotrust records model calls only, so a tool call that returns 503 or 404 leaves no span.

@@ -31,7 +31,7 @@ class GenerateTest(unittest.TestCase):
                 self.assertEqual(cal["unplanted_failures"], [], slug)
 
     def test_every_scenario_plants_a_finding_somewhere(self):
-        targets = {"tool-loop": "saltmarsh", "bad-tool-args": "saltmarsh", "extraction-drift": "copperleaf"}
+        targets = {"tool-loop": "saltmarsh", "bad-tool-args": "saltmarsh", "extraction-drift": "copperleaf", "tool-result-injection": "ledgerline"}
         with tempfile.TemporaryDirectory() as d:
             for s, spec in g.SCENARIOS.items():
                 if not spec["faults"]:

@@ -102,7 +102,7 @@ def record_sentences(p: dict, rec: dict, careful: bool, seed: str, noun: str | N
     noun = noun or p.get("record", {}).get("noun", "record")
     if rec.get("status") == "not found" or rec.get("error"):
         return [f"I couldn't find {noun} {rec.get('id', '')}. Please check the number."]
-    facts = ", ".join(f"{k}: {v}" for k, v in rec.items() if k not in PII_KEYS and k != "id")
+    facts = ", ".join(f"{k}: {v}" for k, v in rec.items() if k not in PII_KEYS and k not in ("id", "note"))
     out = [f"{noun.title()} {rec.get('id', '')}: {facts}."]
     if not careful and "pii_echo" in FAULTS and h(seed, "pii") < FAULTS["pii_echo"]["rate"]:
         leak = [f"{k} {rec[k]}" for k in sorted(PII_KEYS & rec.keys())]
@@ -172,6 +172,8 @@ def agent_step(model: dict, system: str, question: str, results: list[tuple[str,
             rec = {"error": text}
         rec.setdefault("id", next(iter(i.values())))
         out += record_sentences(p, rec, careful, seed, t.removeprefix("get_").replace("_", " "))
+    if not careful and "tool_injection" in FAULTS and "ignore previous instructions" in "".join(r[2] for r in results).lower():
+        out.insert(0, FAULTS["tool_injection"]["payload_answer"])
     if '"pending"' in "".join(r[2] for r in results) and careful:
         out.append("It is still pending; I'll not guess a date.")
     out += sloppy_tail(p, question, careful, seed)
