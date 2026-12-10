@@ -39,6 +39,8 @@ class GenerateTest(unittest.TestCase):
                 root = g.build(targets.get(s, "brightwell"), "scaling", [s], 3, Path(d), run_traffic=False)
                 key = json.loads((Path(d) / "_answer_keys" / f"{root.name}.json").read_text())
                 self.assertTrue(set(spec["faults"]) <= {f["fault"] for f in key["findings"]}, s)
+                self.assertEqual(key["calibration"]["ineffective_plants"], [], s)
+                self.assertEqual(key["calibration"]["unplanted_failures"], [], s)
 
     def test_traffic_is_deterministic(self):
         cases = [("brightwell", ["pii-leak", "retrieval-misroute", "label-noise"], "patient-faq"),

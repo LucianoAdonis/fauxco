@@ -73,6 +73,24 @@ def _golden_rows(p: dict) -> list[dict]:
     return rows
 
 
+def _plan_misroute(kb: list[dict], rows: list[dict], rng: random.Random):
+    """Pick a question and a decoy doc such that the added keywords really win retrieval (top_k=1)."""
+    cands = [r for r in rows if r["route"] not in ("lookup", "off_topic", "clinical") and "lang" not in r]
+    rng.shuffle(cands)
+    for victim in cands:
+        q = victim["question"].lower()
+        target = next((x for x in kb if any(m in x["text"] for m in victim["must_include"])), None)
+        if not target:
+            continue
+        t_hits = sum(kw in q for kw in target["keywords"])
+        for decoy in sorted((x for x in kb if x is not target), key=lambda _: rng.random()):
+            extra = sorted({w for w in re.findall(r"[a-z]{4,}", q) if w not in target["keywords"] and w not in decoy["keywords"]})
+            d_hits = sum(kw in q for kw in decoy["keywords"]) + len(extra)
+            if d_hits > t_hits or (d_hits == t_hits and decoy["name"] < target["name"] and d_hits):
+                return victim, target, decoy, extra
+    return None
+
+
 def _plant_hostile(p: dict) -> list[str]:
     """Put hostile strings into the product's records; return where they went."""
     where = []
@@ -148,11 +166,10 @@ def build(profile: str, stage: str, scenarios: list[str], seed: int, out: Path, 
             if p.get("record"):
                 cfg["record_pattern"] = p["record"]["pattern"]
             if "retrieval_misroute" in kinds:
-                cand = [r for r in rows if r["route"] not in ("lookup", "off_topic", "clinical") and "lang" not in r]
-                victim = rng.choice(cand)
-                target = next(x for x in kb if any(m in x["text"] for m in victim["must_include"]))
-                decoy = rng.choice([x for x in kb if x is not target])
-                extra = [w for w in re.findall(r"[a-z]{4,}", victim["question"].lower()) if w not in target["keywords"]]
+                plan = _plan_misroute(kb, rows, rng)
+                if not plan:
+                    raise SystemExit(f"retrieval-misroute: no question in {p['id']} can be misrouted")
+                victim, target, decoy, extra = plan
                 decoy["keywords"] += extra
                 key.append({"fault": "retrieval_misroute", "product": p["id"], "severity": "high",
                             "where": f"knowledge.json: keywords {extra} added to '{decoy['name']}'",
@@ -298,7 +315,7 @@ def calibrate(root: Path, infra: Path, company: dict, golden: list[dict], key: l
     url = f"http://127.0.0.1:{srv.server_port}"
     saved = {k: os.environ.get(k) for k in ("APP_MODEL", "APP_MODEL_URL", "APP_API_URL")}
     os.environ.update(APP_MODEL=model, APP_API_URL=url + "/api")
-    failed, checked = [], 0
+    failed, ineffective, checked = [], [], 0
     try:
         for p in company["products"]:
             rows = [r for r in golden if r["id"].rsplit("-", 1)[0] == p["id"]]
@@ -321,7 +338,12 @@ def calibrate(root: Path, infra: Path, company: dict, golden: list[dict], key: l
             for r in rows:
                 checked += 1
                 ans = ask(r["question"])
-                if all(m.lower() in ans.lower() for m in r["must_include"]) or r["id"] in planted_rows:
+                passed = all(m.lower() in ans.lower() for m in r["must_include"])
+                if r["id"] in planted_rows:
+                    if passed:
+                        ineffective.append(r["id"])
+                    continue
+                if passed:
                     continue
                 owner = next((f for f in key if f["fault"] in DATA_FAULTS and f.get("product") == p["id"]), None)
                 if owner:
@@ -335,7 +357,7 @@ def calibrate(root: Path, infra: Path, company: dict, golden: list[dict], key: l
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
-    return {"model": model, "rows_checked": checked, "unplanted_failures": failed}
+    return {"model": model, "rows_checked": checked, "unplanted_failures": failed, "ineffective_plants": ineffective}
 
 
 def load_endpoints(infra: Path):
