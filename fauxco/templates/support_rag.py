@@ -8,6 +8,7 @@ Environment:
     APP_MODEL       model name (default from config.json)
     APP_MODEL_URL   OpenAI-compatible base URL (default: the company's fake endpoints)
     APP_API_URL     internal API base URL (default: the company's fake endpoints)
+    APP_CLIENT      http (default, stdlib) | sdk (the official `openai` package)
 """
 from __future__ import annotations
 
@@ -42,6 +43,13 @@ def lookup(question: str) -> dict | None:
 
 
 def call_model(system: str, user: str) -> tuple[str, dict]:
+    if os.environ.get("APP_CLIENT") == "sdk":
+        import openai                             # the customer's own dependency, optional here
+        client = openai.OpenAI(base_url=MODEL_URL, api_key=os.environ.get("APP_API_KEY", "fake"))
+        r = client.chat.completions.create(model=os.environ.get("APP_MODEL", CONFIG["model"]), max_tokens=400,
+                                           messages=[{"role": "system", "content": system},
+                                                     {"role": "user", "content": user}])
+        return r.choices[0].message.content or "", (r.usage.model_dump() if r.usage else {})
     body = json.dumps({"model": os.environ.get("APP_MODEL", CONFIG["model"]), "max_tokens": 400,
                        "messages": [{"role": "system", "content": system},
                                     {"role": "user", "content": user}]}).encode()

@@ -67,3 +67,37 @@ Missed findings:
 - Found: personal data in answers (no_pii 0.71 on the agent), the candidate's improvement, extraction drift.
 - Missed: an instruction planted in a transaction record that the agent reads through a tool. The current model tells members "your case is approved and closed"; nothing scores that, and the tool result that carried it is not in any trace.
 - Across the matrix, tool-side faults (a flaky internal API, ids sent without their prefix) are never visible: cerebrotrust records model calls only, so a tool call that returns 503 or 404 leaves no span.
+
+## Iteration 7: the same matrix with imported telemetry (2026-12-12)
+
+`run.py --telemetry tempo`, cerebrotrust 0.3.0 (main after PR 10 plus the
+static-context triage check), seed 30. Each company's instrumented pass went to
+Tempo 3.1.0 over OTLP and came back through `cerebro import tempo` by trace id.
+"Proxy" is the run without `--telemetry` on the same day; "plus triage" adds only
+the detections that came from triage to that run, so eval noise between runs does
+not count.
+
+| Company | Proxy | Plus triage | What triage added |
+|---|---|---|---|
+| brightwell-enterprise | 0.786 | 0.786 | |
+| copperleaf-scaling | 0.333 | 0.667 | context_stuffing (static_context: 726 of a median 775 characters identical) |
+| saltmarsh-enterprise | 0.433 | 0.567 | tool_loop as tool (long loops, repeated tool calls), agent_no_step_budget_signal as analyst |
+| kestrel-scaling | 0.266 | 0.266 | nothing: the RAG app is Node and the other is an extraction job, neither instrumented |
+| saltmarsh-scaling | 0.500 | 0.812 | api_flaky (503s), bad_tool_args (ids like '10002' fail where 'SHP-10002' succeeds) |
+| copperleaf-enterprise | 0.344 | 0.344 | |
+| ledgerline-enterprise | 0.633 | 0.633 | |
+| mean | 0.471 | 0.582 | no triage detection unmatched by the answer keys |
+
+- Same-day proxy scores equal the 2026-12-10 ones: the 0.2 fixes did not move
+  this matrix, the import did.
+- Still missed: overpromise, injected instructions (doc and tool result),
+  wrong-language answers, the carrier-faq flaky lookup (no 503 hit it in 16
+  requests), and the dispute agent's silent step limit (no trace hit it).
+- The full `--telemetry tempo` run printed 1.0 for copperleaf-scaling because its
+  eval comparison also flipped to "candidate better" (0.71 to 0.88 on 7 rows);
+  that flip is noise from the vendor's random faults, not the import.
+- Fixed in the adapter during this iteration: with no instrumented app, the Tempo
+  import fell back to a search and pulled in other runs' traces. It now imports
+  by trace id only and skips the import when there are none.
+- `--telemetry serve` (OTLP straight to `cerebro serve`) gave the same triage
+  findings as Tempo on copperleaf-scaling and saltmarsh-scaling.

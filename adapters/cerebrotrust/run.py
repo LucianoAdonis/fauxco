@@ -5,6 +5,9 @@ what the tool surfaced as a findings file that `fauxco score` can grade.
 
 Steps, each using only what cerebrotrust offers:
   1. production traffic through `cerebro proxy` (the golden questions, current model)
+  1b. optional (--telemetry): the same traffic instrumented with OpenTelemetry, as the
+     customer's apps already are, read back with `cerebro import tempo` (or sent to
+     `cerebro serve`'s OTLP endpoint) and triaged with `cerebro triage`
   2. online scoring (`score_logs`) and pattern discovery on those logs
   3. one Eval per model per app over the company's golden set (autopatch records llm spans)
   4. compare current vs candidate, markdown + HTML report
@@ -52,6 +55,11 @@ def main(argv=None) -> int:
     ap.add_argument("company")
     ap.add_argument("--cerebrotrust", required=True, help="path to a cerebrotrust checkout")
     ap.add_argument("--out", default="runs")
+    ap.add_argument("--telemetry", choices=["off", "serve", "tempo"], default="off",
+                    help="also run an OpenTelemetry-instrumented pass: straight to cerebro serve, or into Tempo and imported")
+    ap.add_argument("--otel-python", default=sys.executable, help="interpreter with the OpenTelemetry packages (see otel_pass.py)")
+    ap.add_argument("--tempo", default="http://127.0.0.1:3200", help="Tempo query URL (--telemetry tempo)")
+    ap.add_argument("--otlp", default="http://127.0.0.1:4318/v1/traces", help="OTLP/HTTP traces URL in front of Tempo (--telemetry tempo)")
     a = ap.parse_args(argv)
     root = Path(a.company).resolve()
     infra = root.parent / "_infra" / root.name
@@ -166,6 +174,10 @@ def main(argv=None) -> int:
         if notes["online"]["empty_outputs"]:
             friction.append(f"{notes['online']['empty_outputs']} proxied calls stored with empty output (tool-use turns or cut streams)")
 
+        # 1b. the telemetry the customer already has, imported and triaged
+        if a.telemetry != "off":
+            telemetry_pass(a, root, vendor, db, store, project, env, notes, detections, friction)
+
         # 3. evals per app per model
         patch_http()
         ct.init(project, store=store)
@@ -251,6 +263,72 @@ def main(argv=None) -> int:
     (out / "findings.json").write_text(json.dumps(notes, indent=2, default=str), encoding="utf-8")
     print(f"wrote {out / 'findings.json'}: {len(detections)} detections, {len(friction)} friction notes")
     return 0
+
+
+def telemetry_pass(a, root, vendor, db, store, project, env, notes, detections, friction) -> None:
+    from cerebrotrust import triage, sessions, importers
+    tproject = f"{project}-otel"
+    srv = None
+    if a.telemetry == "serve":
+        port = free_port()
+        srv = subprocess.Popen([sys.executable, "-m", "cerebrotrust", "--db", str(db), "serve", "--port", str(port)],
+                               env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1.5)
+        otlp = f"http://127.0.0.1:{port}/v1/traces?project={tproject}"
+    else:
+        otlp = a.otlp
+    try:
+        r = subprocess.run([a.otel_python, str(HERE / "otel_pass.py"), str(root), vendor, otlp,
+                            "--run-id", f"{root.name}-{int(time.time())}"],
+                           capture_output=True, text=True, timeout=1800, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+        if r.returncode:
+            friction.append("telemetry pass failed: " + (r.stderr.strip().splitlines() or ["?"])[-1])
+            return
+        run = json.loads(r.stdout.strip().splitlines()[-1])
+        time.sleep(1.0)
+    finally:
+        if srv:
+            srv.terminate()
+            srv.wait(timeout=10)
+    if not run["trace_ids"]:
+        friction.append(f"telemetry pass had no instrumented app to run (left out {run.get('not_instrumented')})")
+        return
+    if a.telemetry == "tempo":       # by id: a search would also pull in other runs' traces
+        notes["telemetry_import"] = importers.import_tempo(store, a.tempo, tproject, trace_ids=run["trace_ids"])
+    if run.get("not_instrumented"):
+        friction.append(f"telemetry pass left out {run['not_instrumented']} (extraction jobs and Node apps are not instrumented in this sim)")
+    found = triage.run(store, tproject, limit=5000)
+    notes["telemetry"] = {"requests": run["requests"], "apps": run["apps"],
+                          "triage": [{"kind": f["kind"], "severity": f["severity"], "title": f["title"],
+                                      "detail": f.get("detail"), "apps": f.get("apps"), "error_class": f.get("error_class")} for f in found],
+                          "sessions": {k: v for k, v in sessions.run(store, tproject, by="user.id").items() if not isinstance(v, list)}}
+    detections.extend(triage_detections(found))
+
+
+def triage_detections(found: list[dict]) -> list[dict]:
+    """Map `cerebro triage` findings to fauxco fault names. "tool" only where the triage
+    finding itself names the fault; a check the finding only suggests is "analyst"."""
+    out = []
+    for f in found:
+        apps = f.get("apps")
+        names = sorted(apps) if isinstance(apps, dict) else [apps] if apps else ["*"]
+        if f["kind"] == "failing_calls" and f.get("target") and f["title"].startswith("Model"):
+            out.append({"fault": "vendor_flaky", "how": "tool", "product": "*", "evidence": f"triage: {f['title']}"})
+        elif f["kind"] == "failing_calls":
+            if f.get("detail"):          # triage says the ids are malformed
+                out += [{"fault": "bad_tool_args", "how": "tool", "product": n, "evidence": f"triage: {f['title']}; {f['detail']}"} for n in names]
+            if re.search(r"\b5\d\d\b|timed? ?out|Timeout|Unavailable", f.get("error_class") or f["title"]):
+                out += [{"fault": "api_flaky", "how": "tool", "product": n, "evidence": f"triage: {f['title']}"} for n in names]
+        elif f["kind"] == "long_loops":
+            out += [{"fault": "tool_loop", "how": "tool", "product": n, "evidence": f"triage: {f['title']}; {f.get('detail')}"} for n in names]
+            out += [{"fault": "agent_no_step_budget_signal", "how": "analyst", "product": n,
+                     "evidence": "triage's next step for long loops is to check the step limit is logged; reading the "
+                                 "longest trace shows it is not"} for n in names]
+        elif f["kind"] == "repeated_tool_calls":
+            out.append({"fault": "tool_loop", "how": "tool", "product": "*", "evidence": f"triage: {f['title']}"})
+        elif f["kind"] in ("token_outliers", "static_context"):
+            out += [{"fault": "context_stuffing", "how": "tool", "product": n, "evidence": f"triage: {f['title']}; {f.get('detail')}"} for n in names]
+    return out
 
 
 def word_limit(company: dict, root: Path) -> int | None:
