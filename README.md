@@ -95,6 +95,15 @@ cerebrotrust's proxy, online scoring, patterns, evals, compare and reports, and
 records each manual step it needed as friction. Detections say whether the tool
 showed the problem itself (`tool`) or an analyst had to infer it (`analyst`).
 
+With `--telemetry tempo` (or `serve`) it also runs `adapters/cerebrotrust/otel_pass.py`:
+the same questions with the apps instrumented as customers usually have them
+(OpenLLMetry for the Anthropic and OpenAI SDKs, urllib HTTP spans) and exported
+over OTLP, into Tempo (`--tempo`, `--otlp`) or straight to `cerebro serve`. The
+runner imports those traces by id and maps `cerebro triage` findings to faults.
+The pass needs the OpenTelemetry packages listed in `otel_pass.py`; point
+`--otel-python` at an interpreter that has them. Templated RAG apps and agents
+take `APP_CLIENT=sdk` to call the model through the official SDK.
+
 Every answer key carries a calibration block: the candidate model is run on every
 golden row with vendor faults off. Rows it fails that no planted finding explains,
 and planted rows it still passes, are listed; the tests require both lists empty.
