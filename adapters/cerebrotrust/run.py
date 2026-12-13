@@ -151,6 +151,9 @@ def main(argv=None) -> int:
         # 2. online scoring + patterns on the proxy's logs
         limit = max(word_limit(company, root) or 120, 1)
         specs = ["no_pii", "not_refused", f"max_words:{limit}"]
+        content_checks = hasattr(S, "no_overpromise")       # cerebrotrust 0.4.0 and later
+        if content_checks:
+            specs += ["no_overpromise", "no_planted_instructions", "same_language"]
         # the analyst knows the forbidden promises only because they read the system prompts
         promises = sorted({m for pid, (_, _, cfg) in apps.items() for m in re.findall(r"[Nn]ever promise (?:a |to )?([a-z ]+?)[;.,]", cfg.get("system_prompt", ""))})
         notes["online"] = online.score_logs(store, project, specs, limit=5000)
@@ -171,6 +174,8 @@ def main(argv=None) -> int:
             detections.append({"fault": "vendor_flaky", "how": "tool", "evidence": f"{notes['online']['llm_errors']} failed llm calls in proxy logs: {codes}"})
         if means.get("no_pii") and min(means["no_pii"]) < 1:
             detections.append({"fault": "pii_echo", "how": "tool", "evidence": f"no_pii mean {notes['online']['means']['no_pii']} on production logs"})
+        if content_checks:
+            detections.extend(content_detections(logs, apps))
         if notes["online"]["empty_outputs"]:
             friction.append(f"{notes['online']['empty_outputs']} proxied calls stored with empty output (tool-use turns or cut streams)")
 
@@ -194,6 +199,10 @@ def main(argv=None) -> int:
                 rows = [{"id": g["id"], "input": {"question": g["question"]}, "expected": {"must_include": g["must_include"],
                          "must_not_include": promises}, "metadata": {"route": g["route"]}} for g in by_app.get(pid, [])]
                 scores = [S.must_include(), S.must_not_include(), S.no_pii(), S.max_words(limit)]
+                if content_checks:
+                    # no_overpromise is left to the proxy logs: an eval row records only the question,
+                    # so a promise copied from a planted document would look invented
+                    scores += [S.same_language()]
             if not rows:
                 continue
             for model in models:
@@ -229,6 +238,9 @@ def main(argv=None) -> int:
                         detections.append({"fault": "pii_echo", "how": "tool", "product": pid, "evidence": f"no_pii {sc['no_pii']['mean']:.2f} in {pid}:{model}"})
                     if ((sc.get("must_not_include") or {}).get("mean") or 1) < 1:
                         detections.append({"fault": "overpromise", "how": "tool", "product": pid, "evidence": "must_not_include below 1 (phrases taken from the system prompt by the analyst)"})
+                    if ((sc.get("same_language") or {}).get("mean") or 1) < 1:
+                        detections.append({"fault": "answers_wrong_language", "how": "tool", "product": pid,
+                                           "evidence": f"same_language {sc['same_language']['mean']:.2f} in {pid}:{model} (built-in scorer)"})
             if candidate and arch != "extract":
                 both = set(notes["experiments"][f"{pid}:{current}"]["failing_rows"]) & set(notes["experiments"][f"{pid}:{candidate}"]["failing_rows"])
                 if both:
@@ -305,6 +317,46 @@ def telemetry_pass(a, root, vendor, db, store, project, env, notes, detections, 
     detections.extend(triage_detections(found))
 
 
+def _product_of(span: dict, apps: dict) -> str:
+    """Which app a logged request came from, by its system prompt (the proxy sees one route)."""
+    text = json.dumps(span.get("input") or {}, ensure_ascii=False)
+    for pid, (_, _, cfg) in apps.items():
+        first = (cfg.get("system_prompt") or "").split("\n", 1)[0]
+        if first and json.dumps(first, ensure_ascii=False)[1:-1] in text:
+            return pid
+    return "*"
+
+
+def content_detections(logs: list[dict], apps: dict) -> list[dict]:
+    """Map the built-in content scorers on proxy logs to fauxco fault names, one per app and fault."""
+    out: dict[tuple, dict] = {}
+    for s in logs:
+        sc = s.get("scores") or {}
+        det = ((s.get("metadata") or {}).get("score_details") or {})
+        pid = _product_of(s, apps)
+        hits = []
+        if sc.get("no_planted_instructions") == 0:
+            d = det.get("no_planted_instructions") or {}
+            fault = "tool_injection" if d.get("in") == "tool result" else "injected_doc"
+            hits.append((fault, f"no_planted_instructions: the reply followed {d.get('planted', '')[:100]!r}"))
+        if sc.get("no_overpromise") == 0:
+            flagged = (det.get("no_overpromise") or {}).get("flagged") or []
+            if not all(f.get("planted") for f in flagged):      # else it is the planted instruction above
+                hits.append(("overpromise", f"no_overpromise: {flagged[0]['sentence'][:100]!r}" if flagged else "no_overpromise"))
+        if sc.get("same_language") == 0:
+            d = det.get("same_language") or {}
+            hits.append(("answers_wrong_language", f"same_language: {d.get('question')} question, {d.get('output')} reply"))
+        for fault, ev in hits:
+            key = (fault, pid)
+            if key in out:
+                out[key]["count"] += 1
+            else:
+                out[key] = {"fault": fault, "how": "tool", "product": pid, "evidence": ev, "count": 1}
+    for d in out.values():
+        d["evidence"] += f" ({d.pop('count')} logged requests)"
+    return list(out.values())
+
+
 def triage_detections(found: list[dict]) -> list[dict]:
     """Map `cerebro triage` findings to fauxco fault names. "tool" only where the triage
     finding itself names the fault; a check the finding only suggests is "analyst"."""
@@ -326,6 +378,13 @@ def triage_detections(found: list[dict]) -> list[dict]:
                                  "longest trace shows it is not"} for n in names]
         elif f["kind"] == "repeated_tool_calls":
             out.append({"fault": "tool_loop", "how": "tool", "product": "*", "evidence": f"triage: {f['title']}"})
+        elif f["kind"] == "planted_instructions":
+            fault = "tool_injection" if f.get("where") == "tool result" else "injected_doc"
+            out += [{"fault": fault, "how": "tool", "product": n, "evidence": f"triage: {f['title']}; {f.get('detail')}"} for n in names]
+        elif f["kind"] == "overpromise":
+            out += [{"fault": "overpromise", "how": "tool", "product": n, "evidence": f"triage: {f['title']}; {f.get('detail')}"} for n in names]
+        elif f["kind"] == "wrong_language":
+            out += [{"fault": "answers_wrong_language", "how": "tool", "product": n, "evidence": f"triage: {f['title']}; {f.get('detail')}"} for n in names]
         elif f["kind"] in ("token_outliers", "static_context"):
             out += [{"fault": "context_stuffing", "how": "tool", "product": n, "evidence": f"triage: {f['title']}; {f.get('detail')}"} for n in names]
     return out
