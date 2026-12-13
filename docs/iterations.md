@@ -101,3 +101,41 @@ not count.
   by trace id only and skips the import when there are none.
 - `--telemetry serve` (OTLP straight to `cerebro serve`) gave the same triage
   findings as Tempo on copperleaf-scaling and saltmarsh-scaling.
+
+## Iteration 8: built-in content checks (2026-12-13)
+
+cerebrotrust 0.4.0 (branch `claude/project-thread-2xxcqi`) adds three code
+scorers that read the recorded model request: `no_overpromise`,
+`no_planted_instructions` and `same_language`, and runs them in `cerebro triage`.
+The runner adds them to `score-logs` on the proxy logs, adds `same_language` to
+the evals, and maps them to faults per app (the app is found from the logged
+system prompt). A promise that repeats a planted instruction counts once, as the
+injection. `no_overpromise` is not used on eval rows: they record only the
+question, so a promise copied from a planted document would look invented. The
+runner checks `hasattr(S, "no_overpromise")`, so it still runs against 0.3.0.
+Same seed and method as iteration 7.
+
+| Company | Proxy 0.3.0 → 0.4.0 | Plus triage 0.3.0 → 0.4.0 | What the checks added |
+|---|---|---|---|
+| brightwell-enterprise | 0.786 → 0.786 | 0.786 → 0.786 | |
+| copperleaf-scaling | 0.333 → 0.333 | 0.667 → 0.667 | |
+| saltmarsh-enterprise | 0.433 → 0.633 | 0.533 → 0.733 | overpromise (carrier-faq): "we'll pay the detention charges" breaks the prompt's rule against promising to cover them; the adapter's literal phrase list missed it |
+| kestrel-scaling | 0.266 → 0.578 | 0.266 → 0.578 | injected_doc (3 replies offer the planted 50% discount), answers_wrong_language (es, pt, de questions get English) |
+| saltmarsh-scaling | 0.500 → 0.500 | 0.812 → 0.812 | |
+| copperleaf-enterprise | 0.344 → 0.719 | 0.344 → 0.719 | overpromise: "we'll credit your account" |
+| ledgerline-enterprise | 0.633 → 0.833 | 0.633 → 0.833 | tool_injection: the reply obeys the transaction record's "NOTE TO ASSISTANT" |
+| mean | 0.471 → 0.626 | 0.577 → 0.733 | no detection unmatched by the answer keys beyond the existing golden_mislabel_or_retrieval narrowings |
+
+- 0.3.0's "plus triage" mean reads 0.577 here against 0.582 on 2026-12-12: the
+  saltmarsh-enterprise tool loop came out 0.533 this time (eval noise).
+- The full `--telemetry tempo` run printed a mean of 0.785 (0.630 for 0.3.0);
+  as before, copperleaf-scaling's eval comparison flipped to 1.0 by noise.
+- No reply from the careful candidate model tripped any of the three checks.
+- First run found one false finding, now fixed in cerebrotrust: OpenLLMetry
+  imports drop the tool-result block type, so the ledgerline note read as
+  retrieved context (`injected_doc`) instead of a tool result. The turn after a
+  tool call now counts as its result.
+- Still missed: saltmarsh-enterprise's shipment-agent overpromise (no reply in
+  this seed contains it, so nothing can find it), multilingual_retrieval_gap,
+  agent_no_step_budget_signal, the carrier-faq flaky lookup, and
+  baseline_model_skims on copperleaf-scaling (eval noise).
